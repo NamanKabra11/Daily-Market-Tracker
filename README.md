@@ -1,28 +1,38 @@
 # Daily Market Ledger
 
-A news-driven equity research and paper-trading method, packaged as a Claude skill.
+A Claude skill that turns a daily business newspaper (or any market news) into an analyst's brief, sector news scores and rule-based **paper-trading** calls on Indian equities, tracked against the Nifty 50 in a live dashboard.
 
-Share a business news (PDF, photos, links or text) and Claude turns it into a
-market brief and rule-based stock calls, each tracked against the Nifty 50.
+Paper trading for learning. Not investment advice.
 
-## How it works
-- **Reads the news for second-order effects**: who is hit one step away from the headline,
-  what is new versus already priced in, and how big it is for the company.
-- **Rule-based calls**: written thesis, own target and stop-loss (minimum 1.5:1
-  reward-to-risk), fixed holding period, LONG or AVOID.
-- **Honest tracking**: entry after 9:30 IST, hourly price checks, exits at the
-  stop/target level (gap-aware), held through results, post-mortem on every close.
-- **Benchmarked** against the Nifty 50 over the same period.
+## What it does
+- **Reads the news** — full newspaper PDFs, page photos, links or pasted text — and writes an edition: the market read, headliners, inside-page stories, a market pulse, and a live BTC price.
+- **Scores sectors** every day with one fixed rule (reach + impact + durability), feeding a sector × edition heatmap.
+- **Finds trade ideas** from headlines (with a "don't chase gaps" watchlist), sector read-across, block/bulk/insider deals, technical scans and an events calendar.
+- **Runs a 4-agent panel** on every idea — technical, fundamental and news analysts plus a devil's advocate — and only proposes a trade when the net score is positive and reward is at least 1.5× risk.
+- **Keeps an honest record:** entries at the close, stops and targets judged on closes, gap rule, expiry, a post-mortem on every closed call, and tracking of passed ideas.
+
+## The dashboard
+- **Today** — the edition, a trading desk (calls waiting for Take / Pass, calls from this edition, and a watchlist with triggers and "Take now"), market pulse, sector impact and upcoming events.
+- **Call ledger** — every call with entry, last price, return and return vs Nifty, filters (open, closed, passed, watchlist), and the agent panel in each row.
+- **Review** — scorecard, each call vs the Nifty, which kinds of news pay, an interactive sector news heatmap with your calls marked on it, and lessons.
+- **Deals & scans** — evening deal scan with day-3 outcomes, and technical scan hits.
+- **To-do & Reading** — ideas to build later and a reading list.
 
 ## What's inside
-- `SKILL.md`: the method (story selection, call rules, entry/stop/gap rules, scoring)
-- `assets/dashboard.html`: the ledger dashboard (Today, Call ledger, Review)
-- `assets/pdf-lib.min.js`: splits newspaper PDFs over 20 MB
-- `references/`: templates for the hourly price tracker and the morning paper reader
+- `SKILL.md` — the analyst's method: inputs, edition format, idea sources, panel, call rules, tracking, setup.
+- `assets/dashboard.html` — the dashboard, published unchanged for every user (starts empty; all data lives in the page's own database).
+- `assets/pdf-lib.min.js` — in-browser PDF splitter for large newspaper uploads.
+- `references/trade-panel.md` — the 4-agent panel.
+- `references/sector-scoring.md` — the sector list, scoring rule and heatmap.
+- `references/scheduled-tasks.md` — optional automations: closing-price check, deal scan, technical scan, weekly events calendar, monthly rules review, and a paper reader for dashboard uploads.
 
 ## Install
-1. Download `daily-market-ledger-skill.zip` from **Releases** (right side of this page).
-2. In Claude: Settings → Capabilities → Skills → Upload skill → choose the zip.
-3. Share a business paper, photo, link or article text in a chat. Claude asks before creating your ledger.
+Claude → Settings → Capabilities → Skills → Upload skill → choose the zip of this folder. Then share a business paper in a Cowork chat; Claude asks before creating your ledger.
 
-*Paper trading for learning. Not investment advice.*
+Prices come from the newspaper and free public web sources by default. A market-data connector (e.g. Bigdata.com) can be switched on for live prices.
+
+## Rules learned along the way
+- Don't chase a stock that has already gapped on the news; set a trigger and wait.
+- A known future flow (e.g. an index inclusion weeks away) is a weak floor for a stock that has already run up.
+- Judge breakouts on the close, not the intraday high: news days often open at the top.
+- Read nothing into fewer than ~30 closed calls.
