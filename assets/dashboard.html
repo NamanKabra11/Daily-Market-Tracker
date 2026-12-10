@@ -1,3 +1,4 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Daily Market Ledger</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -154,11 +155,13 @@ input[type=date]{min-height:44px;border:1px solid var(--line);border-radius:8px;
 </style>
 
 <header class="top"><div class="wrap">
-  <div class="brand"><b>Daily Market Ledger</b><span id="sub">The news, read for the market</span></div>
+  <div class="brand"><b>Daily Market Ledger</b><span id="sub">Business Standard, read daily</span></div>
   <nav class="tabs" role="tablist">
     <button role="tab" id="tab-today" aria-selected="true" data-tab="today">Today</button>
     <button role="tab" id="tab-calls" aria-selected="false" data-tab="calls">Call ledger</button>
     <button role="tab" id="tab-review" aria-selected="false" data-tab="review">Review</button>
+    <button role="tab" id="tab-deals" aria-selected="false" data-tab="deals">Deals &amp; scans</button>
+    <button role="tab" id="tab-reading" aria-selected="false" data-tab="reading">To-do &amp; Reading</button>
     <button id="hdrUpload" class="btn" style="margin-left:8px">Upload paper</button>
   </nav>
 </div></header>
@@ -168,7 +171,7 @@ input[type=date]{min-height:44px;border:1px solid var(--line);border-radius:8px;
 <script>
 (function(){
 const todayIST=()=>{try{return new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})}catch(e){return new Date().toISOString().slice(0,10)}};
-const S={tab:'today',day:null,days:[],calls:[],lessons:[],uploads:[],open:{},filter:'All',expanded:null,canEdit:false,db:null,assets:null,ready:false,offline:false,pending:[],upDate:todayIST(),busy:false,upMsg:''};
+const S={tab:'today',day:null,days:[],calls:[],lessons:[],uploads:[],reading:[],deals:[],todos:[],events:[],techscans:[],open:{},filter:'All',expanded:null,canEdit:false,db:null,assets:null,ready:false,offline:false,pending:[],upDate:todayIST(),busy:false,upMsg:''};
 const MAXB=20*1024*1024;
 const ACCEPT=['application/pdf','image/jpeg','image/png','image/webp'];
 const mb=b=>(b/1048576).toFixed(b<10485760?1:0)+' MB';
@@ -187,7 +190,8 @@ try{const t=localStorage.getItem('ml-tab');if(t)S.tab=t}catch(e){}
 const CLOSED=['Target hit','SL hit','Expired'];
 /* ---- live prices (Bigdata.com via the viewer's connector) ---- */
 const BD='Bigdata.com';
-const BDID={}; /* optional symbol→Bigdata.com entity id fallbacks; calls normally carry bdId */
+const LIVE_ON=false; /* set true to show live prices through the viewer's Bigdata.com connector */
+const BDID={}; /* optional: NSE symbol -> Bigdata.com entity id, for live prices */
 const MKT=[['Nifty 50','^NSEI'],['Sensex','^BSESN'],['USD/INR','USDINR'],['Brent ($/bbl)','BZUSD'],['BTC/USD','BTCUSD']];
 S.live={};S.mkt=null;S.liveErr=null;S.mcp=null;S.mcpTried=false;S.watches={};
 const symOf=c=>(c.symbol||'').toUpperCase();
@@ -233,9 +237,9 @@ function syncWatches(){
   S.calls.filter(c=>!CLOSED.includes(c.status)).forEach(c=>{const id=bdId(c);if(id)want[symOf(c)]=id});
   for(const [sym,id] of Object.entries(want)){
     if(S.watches[sym])continue;
-    S.watches[sym]=S.mcp.watchTool(BD,'bigdata_company_tearsheet',{rp_entity_id:id,company_type:'Public',sections:['company_overview']},ev=>onLive(sym,ev),{refetchInterval:300000});
+    S.watches[sym]=S.mcp.watchTool(BD,'bigdata_company_tearsheet',{rp_entity_id:id,company_type:'Public',sections:['company_overview']},ev=>onLive(sym,ev));
   }
-  if(!S.watches._mkt)S.watches._mkt=S.mcp.watchTool(BD,'bigdata_market_tearsheet',{},ev=>onLive('_mkt',ev),{refetchInterval:300000});
+  if(!S.watches._mkt)S.watches._mkt=S.mcp.watchTool(BD,'bigdata_market_tearsheet',{},ev=>onLive('_mkt',ev));
 }
 function restartWatches(){Object.values(S.watches).forEach(u=>{try{u()}catch(_){}});S.watches={};syncWatches()}
 async function allowLive(btn){
@@ -261,12 +265,22 @@ function perf(c){
 }
 function statusTone(s){return s==='Target hit'?'t-up':s==='SL hit'?'t-dn':s==='Open'?'':'t-flat'}
 
+S.dayLoading={};
+async function loadDay(id){
+  if(!S.db||S.dayLoading[id])return;S.dayLoading[id]=1;
+  const idx=()=>S.days.findIndex(x=>x._id===id);
+  try{const sn=await Promise.race([S.db.doc('days/'+id).get(),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),15000))]);
+    const i=idx();if(i>=0)S.days[i]=sn.exists?Object.assign({_id:id},sn.data()):{_id:id,_stub:true,_err:true};}
+  catch(e){S.errs.push('edition '+id+': '+((e&&(e.code||e.message))||'error'));const i=idx();if(i>=0)S.days[i]={_id:id,_stub:true,_err:true}}
+  S.dayLoading[id]=0;render();
+}
 /* ---- render ---- */
 function render(){
   document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
-  if(!S.ready){$app.innerHTML='<div class="note">Loading…</div>';return}
-  if(S.offline){$app.innerHTML='<div class="note">This view can’t reach the ledger’s data right now. Reload the page to try again.</div>';return}
-  $app.innerHTML=S.tab==='today'?today():S.tab==='calls'?ledger():review();
+  if(!S.ready){$app.innerHTML='<div class="note">Loading… <span class="sub">('+esc(S.step||'starting')+(S.errs&&S.errs.length?' · '+esc(S.errs.join(' | ')):'')+')</span></div>';return}
+  if(S.offline){$app.innerHTML='<div class="note">This view can’t reach the ledger’s data right now. Reload the page to try again. <span class="sub">('+esc(S.step||'')+')</span></div>';return}
+  try{$app.innerHTML=S.tab==='today'?today():S.tab==='calls'?ledger():S.tab==='reading'?readingView():S.tab==='deals'?dealsView():review();}
+  catch(e){$app.innerHTML='<div class="note">Something in this view failed to draw: '+esc((e&&e.message)||e)+'. Try another tab or edition, and tell Claude.</div>'}
 }
 
 function uploadPanel(){
@@ -284,7 +298,7 @@ function uploadPanel(){
   }
   const pend=S.pending.map((f,i)=>`<li><span>${esc(f.name)}</span><span class="num sub">${mb(f.size)}</span><button class="linkbtn" data-unpend="${i}" aria-label="Remove ${esc(f.name)}" style="min-height:32px;font-size:13px">Remove</button></li>`).join('');
   return `<section class="panel upload" id="upload">
-    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline"><span class="eyebrow">Upload the paper</span><span class="sub">Read by your morning task, or share the paper in chat</span></div><div class="sub" style="margin-top:-6px">On a phone or tablet, upload from Safari or Chrome (claude.ai). The Claude app doesn’t open file pickers inside dashboards.</div>
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline"><span class="eyebrow">Upload the paper</span><span class="sub">Read each morning at 7:43, then hourly until noon IST</span></div><div class="sub" style="margin-top:-6px">On a phone or tablet, upload from Safari or Chrome (claude.ai). The Claude app doesn’t open file pickers inside dashboards.</div>
     <div class="upgrid">
       <label class="drop" id="drop" for="upfile">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"></path></svg>
@@ -373,18 +387,19 @@ async function doUpload(){
 function emptyState(){
   return `${uploadPanel()}<section class="panel empty">
     <div class="eyebrow">Getting started</div>
-    <h2>Upload today’s business paper, and this page fills itself.</h2>
+    <h2>Upload today’s Business Standard, and this page fills itself.</h2>
     <div class="steps">
       <div><b>Morning</b>Drop the e-paper above, or share it with Claude in chat for an instant read. You get every headliner and inside-page story in two or three lines, with the sectors it moves.</div>
       <div><b>Same day</b>Claude proposes one to three calls. Take or pass on each here; entry is the first price after 9:30 IST.</div>
-      <div><b>Every weekday</b>Prices refresh hourly in market hours, and live whenever you open this page. Calls close on target, stop-loss or horizon, and each one gets a short post-mortem.</div>
+      <div><b>Every weekday</b>Prices are recorded from the paper and from free websites after the 15:40 close. Calls close on target, stop-loss or horizon, and each one gets a short post-mortem.</div>
     </div></section>`;
 }
 
 function story(n,i){
   const id='h'+i,o=!!S.open[id];
-  const ups=(n.up||[]).map(s=>`<span class="chip up">▲ ${esc(s)}</span>`).join('');
-  const dns=(n.down||[]).map(s=>`<span class="chip dn">▼ ${esc(s)}</span>`).join('');
+  const arr=v=>Array.isArray(v)?v:(v?String(v).replace(/^[▲▼▬]\s*/,'').split(',').map(x=>x.trim()).filter(Boolean):[]);
+  const ups=arr(n.up).map(s=>`<span class="chip up">▲ ${esc(s)}</span>`).join('');
+  const dns=arr(n.down).map(s=>`<span class="chip dn">▼ ${esc(s)}</span>`).join('');
   return `<article class="panel story">
     <div class="meta"><span class="cat">${esc(n.cat)}</span>${n.page?`<span>·</span><span>Page ${esc(n.page)}</span>`:''}</div>
     <h2>${esc(n.title)}</h2><p>${esc(n.brief)}</p>
@@ -420,7 +435,7 @@ const LIVEMSG={
   approval_required:'Live prices need your OK to use Bigdata.com on this page.'
 };
 function liveStrip(){
-  if(!S.mcpTried||!S.mcp)return '';
+  if(!LIVE_ON||!S.mcpTried||!S.mcp)return '';
   const err=S.liveErr;
   if(err&&err!=='stale'&&(LIVEMSG[err]||AUTHZ.includes(err))){
     const m=LIVEMSG[err]||'Live prices aren’t available in this view.';
@@ -434,23 +449,26 @@ function liveStrip(){
   const tsAll=Object.values(S.live).map(q=>q.ts).filter(Boolean);
   const latest=tsAll.length?Math.max(...tsAll):null;
   return `<section class="panel live" aria-live="polite"><div class="livehead"><span class="eyebrow"><span class="dot" aria-hidden="true"></span>Live prices</span>
-    <span class="sub">${latest?'As of '+esc(fmtT(latest))+' IST · ':''}<a href="https://bigdata.com" target="_blank" rel="noopener" style="color:inherit">Bigdata.com</a> · stock quotes can lag about 15 minutes · refreshes every 5 min</span></div>
+    <span class="sub">${latest?'As of '+esc(fmtT(latest))+' IST · ':''}<a href="https://bigdata.com" target="_blank" rel="noopener" style="color:inherit">Bigdata.com</a> · stock quotes can lag about 15 minutes · fetched when the page opens</span></div>
     ${err==='stale'?'<div class="livewarn"><span>Couldn’t refresh just now. Showing the last prices received.</span></div>':''}
     <div class="livegrid">${mk}</div>
     ${st?`<div class="livegrid">${st}</div>`:''}
-    <span class="sub">“Call” is the return from entry in the call’s direction. The ledger’s official record (entries, stops, closes) is still set by the hourly tracker.</span></section>`;
+    <span class="sub">“Call” is the return from entry in the call’s direction. The ledger’s official record (entries, stops, closes) is still set by the 9:35 and 15:35 tracker.</span></section>`;
 }
 function callCard(c){
   const p=perf(c);
   let foot;
   if(c.status==='Proposed'){
     foot=S.canEdit?`<div class="actions"><button class="btn primary" data-take="${esc(c._id)}">Take call</button><button class="btn" data-pass="${esc(c._id)}">Pass</button></div>`:`<div class="status t-flat">Awaiting a decision</div>`;
+  }else if(c.status==='Passed'&&c.watch&&S.canEdit){
+    foot=`<div class="status t-flat">On watchlist${p.ret!=null?` · <span class="num ${tone(p.ret)}">${pct(p.ret)} since pass</span>`:''}</div>${c.revisit?`<div class="sub">Revisit: ${esc(c.revisit)}</div>`:''}<div class="actions"><button class="btn primary" data-takewatch="${esc(c._id)}">Take now</button></div>`;
   }else{
     foot=`<div class="status ${statusTone(c.status)}">${esc(c.status==='Passed'?'Passed · still tracked':c.status)}${p.ret!=null?` · <span class="num ${tone(p.ret)}">${pct(p.ret)}</span>`:''}</div>`;
   }
   return `<div class="panel callcard"><div class="h"><div class="stock">${esc(c.stock)}</div><span class="dir ${esc(c.dir)}">${esc(c.dir)}</span></div>
     <div style="font-size:14px;color:var(--ink2)">${esc(c.thesis)}</div>
-    <div class="kv num"><div><span>Entry</span><span>${num(c.entry)?fmtPx(c.entry):'after 9:30, '+short(c.date)}</span></div>
+    ${c.panel?`<div class="sub num"><b class="${tone(c.panel.net)}">Panel net ${num(c.panel.net)?(c.panel.net>0?'+':'')+c.panel.net:'—'}</b> · ${esc(c.panel.decision||'')} <span style="color:var(--muted)">(T ${c.panel.technical?c.panel.technical.score:'—'} · F ${c.panel.fundamental?c.panel.fundamental.score:'—'} · N ${c.panel.news?c.panel.news.score:'—'} · DA ${c.panel.devil?c.panel.devil.score:'—'})</span></div>`:''}
+    <div class="kv num"><div><span>Entry</span><span>${num(c.entry)?fmtPx(c.entry):'at the next close after you take it'}</span></div>
       <div><span>Target / SL</span><span>${esc(c.targetText||'—')}</span></div><div><span>Horizon</span><span>${esc(c.horizon||'—')}</span></div></div>
     <div style="font-size:12px;color:var(--muted)">Conviction ${esc(c.conv||'—')}${c.risk?` · Risk: ${esc(c.risk)}`:''}</div>${(()=>{const E=eff(c);return E.live?`<div class="sub num"><span class="dot" aria-hidden="true"></span>Live ${fmtPx(E.last)} · ${esc(fmtT(E.ts))}</div>`:''})()}${foot}</div>`;
 }
@@ -459,11 +477,23 @@ function today(){
   const d=S.days.find(x=>x._id===S.day)||S.days[0];
   const calls=S.calls.filter(c=>c.date===d._id);
   const opts=S.days.map(x=>`<option value="${esc(x._id)}"${x._id===d._id?' selected':''}>${fmtDate(x._id)}</option>`).join('');
+  if(d._stub){if(!d._err)setTimeout(()=>loadDay(d._id),0);
+    return `<div class="dayhead"><div style="display:flex;flex-direction:column;gap:6px"><span class="eyebrow">Business Standard</span><h1>${fmtDate(d._id)}</h1></div>
+      ${S.days.length>1?`<label for="daysel">Edition<select id="daysel">${opts}</select></label>`:''}</div>
+      <div class="note">${d._err?'Couldn’t load this edition. Pick it again from the list, or reload the page.':'Loading this edition…'}</div>`}
   const pulse=(d.pulse||[]).map(p=>`<div class="panel"><span class="eyebrow" style="font-size:11px">${esc(p.name)}</span><span class="v num">${num(p.value)?fmtPx(p.value):esc(p.value||'—')}</span><span class="c num ${tone(p.chg)}">${num(p.chg)?pct(p.chg)+' 1D':''}</span></div>`).join('');
   return `<div class="dayhead"><div style="display:flex;flex-direction:column;gap:6px"><span class="eyebrow">${esc(d.edition||'Business Standard')}</span><h1>${fmtDate(d._id)}</h1></div>
       ${S.days.length>1?`<label for="daysel">Edition<select id="daysel">${opts}</select></label>`:''}</div>
     ${d._id===(S.days[0]&&S.days[0]._id)?liveStrip():''}
+
     ${pulse?`<span class="eyebrow">Previous close, from the paper</span><section class="pulse">${pulse}</section>`:''}
+    ${(()=>{const pend=S.calls.filter(c=>c.status==='Proposed').sort((a,b)=>(b.date||'').localeCompare(a.date||''));const watch=S.calls.filter(c=>c.status==='Passed'&&c.watch).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+      if(!pend.length&&!watch.length&&!calls.length)return'';
+      return `<section style="display:flex;flex-direction:column;gap:12px;border:2px solid var(--up);background:var(--upBg);border-radius:12px;padding:16px"><span class="eyebrow" style="color:var(--upText)">Your trading desk · ${pend.length} waiting for a decision</span>
+        ${pend.length?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px">${pend.map(callCard).join('')}</div>`:'<div class="note">No new calls waiting. New ideas arrive from the paper, the 4:19 pm deal scan, the 6:45 pm technical scan and the Monday events scan.</div>'}
+        <details data-dd="ed"${(S.dd||{}).ed?' open':''}><summary class="eyebrow" style="cursor:pointer">Calls from this edition (${esc(short(d._id))}) · ${calls.length}</summary>${calls.length?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;margin-top:12px">${calls.map(callCard).join('')}</div>`:'<div class="note" style="margin-top:12px">No calls from this edition.</div>'}</details>
+        ${watch.length?`<details data-dd="watch"${(S.dd||{}).watch===false?'':' open'}><summary class="eyebrow" style="cursor:pointer">Watchlist · ${watch.length}</summary><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;margin-top:12px">${watch.map(callCard).join('')}</div></details>`:''}
+      </section>`})()}
     ${uploadPanel()}
     <div class="cols"><div class="stack">
       <div style="display:flex;flex-direction:column;gap:4px"><span class="eyebrow">The front page</span><span style="font-family:var(--serif);color:var(--muted)">Headliners in two or three lines. Open any story for the full read and why it matters.</span></div>
@@ -473,13 +503,77 @@ function today(){
     <aside class="stack">
       ${d.read?`<div class="read"><span class="eyebrow">The market read</span><div class="line">${esc(d.read.line)}</div><div class="body">${esc(d.read.body)}</div></div>`:''}
       ${(d.sectors||[]).length?`<div class="panel sectors"><span class="eyebrow">Sector impact today</span>${d.sectors.map(sectorRow).join('')}</div>`:''}
-      <span class="eyebrow">Calls from this edition</span>
-      ${calls.map(callCard).join('')||'<div class="note">No calls from this edition.</div>'}
+      ${(()=>{const t=todayIST();const ev=S.events.filter(e=>(e.date||'')>=t).sort((a,b)=>(a.date||'').localeCompare(b.date||'')).slice(0,8);
+        return ev.length?`<div class="panel sectors"><span class="eyebrow">Upcoming events</span>${ev.map(e=>`<div style="display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line2);padding-top:10px"><span class="num" style="font-size:12px;color:var(--muted)">${fmtDate(e.date)} · ${esc(e.type||'')}</span><b style="font-size:14px">${esc(e.title)}</b>${e.plan?`<span style="font-size:13px;color:var(--ink2)">${esc(e.plan)}</span>`:''}</div>`).join('')}</div>`:''})()}
+
     </aside></div>`;
 }
 
+function panelBlock(c){
+  const P=c.panel;if(!P)return'';
+  const sc=v=>num(v)?(v>0?'+':v<0?'−':'')+Math.abs(v):'—';
+  const row=(k,label)=>{const x=P[k];if(!x)return'';return `<div style="display:flex;flex-direction:column;gap:4px"><div class="eyebrow">${label} · <span class="num ${tone(x.score)}">${sc(x.score)}</span></div><b style="font-size:13px">${esc(x.verdict||'')}</b><span style="font-size:13px;color:var(--ink2)">${esc(x.summary||'')}</span></div>`};
+  return `<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="eyebrow">Agent panel${P.date?' · '+short(P.date):''}</span><span class="num ${tone(P.net)}" style="font-size:13px;font-weight:600">Net ${sc(P.net)} · ${esc(P.decision||'')}</span></div>
+    <div class="grid">${row('technical','Technical')}${row('fundamental','Fundamental')}${row('news','News')}${row('devil',"Devil's advocate")}</div>
+    ${P.trigger?`<div class="why"><span class="eyebrow">What would make it a trade</span><span>${esc(P.trigger)}</span></div>`:''}
+  </div>`;
+}
+function techTable(){
+  const rows=S.techscans.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,40);
+  const f=v=>num(v)?fmtPx(v):'—';
+  const body=rows.map(t=>`<tr><td class="num" style="color:var(--muted);font-size:13px">${short(t.date)}</td>
+    <td><div style="font-weight:500">${esc(t.stock||t.symbol)}</div><div class="sub">${esc(t.symbol||'')}</div></td>
+    <td style="font-size:13px">${esc(t.scan||'')}</td>
+    <td class="r num">${f(t.close)}<div class="sub ${tone(t.chgDay)}">${num(t.chgDay)?pct(Math.abs(t.chgDay)>1?t.chgDay/100:t.chgDay):''}</div></td>
+    <td class="r num">${num(t.volumeX)?t.volumeX.toFixed(1)+'×':'—'}${num(t.deliveryPct)?`<div class="sub">${t.deliveryPct}% deliv.</div>`:''}</td>
+    <td class="r num">${num(t.rsi14)?Math.round(t.rsi14):'—'}</td>
+    <td class="r num" style="font-size:13px">${f(t.dma50)}<div class="sub">200: ${f(t.dma200)}</div></td>
+    <td class="trig">${esc(t.note||'')}<div class="sub">${esc(t.dataSource||'')}</div></td></tr>`).join('');
+  return `<span class="eyebrow" style="margin-top:8px">Technical scans</span>${rows.length?`<div class="panel tablewrap"><table style="min-width:900px"><thead><tr><th>Date</th><th>Stock</th><th>Scan</th><th class="r">Close</th><th class="r">Volume</th><th class="r">RSI</th><th class="r">50-DMA</th><th>Note</th></tr></thead><tbody>${body}</tbody></table></div>`:'<div class="note">No scan hits yet. The technical scan runs on weekdays at 6:45 pm IST.</div>'}`;
+}
+function dealsView(){
+  const rows=S.deals.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const vt=v=>v==='Constructive'?'t-up':v==='Negative'?'t-dn':'t-flat';
+  const ot=o=>o==='held'?'t-up':o==='reversed'?'t-dn':'t-flat';
+  const pc=v=>num(v)?pct(Math.abs(v)>1?v/100:v):'—';
+  const counts={};rows.filter(d=>d.outcome).forEach(d=>{const k=(d.buyerType||'other')+' buying';counts[k]=counts[k]||{held:0,n:0};counts[k].n++;if(d.outcome==='held')counts[k].held++});
+  const score=Object.entries(counts).map(([k,v])=>`<span class="chip flat">${esc(k)}: ${v.held}/${v.n} held</span>`).join('');
+  const body=rows.map(d=>`<tr><td class="num" style="color:var(--muted);font-size:13px">${short(d.date)}</td>
+    <td><div style="font-weight:500">${esc(d.stock||d.symbol)}</div><div class="sub">${esc([d.symbol,d.dealType].filter(Boolean).join(' · '))}</div></td>
+    <td style="font-size:13px">${esc(d.who||[d.buyer,d.seller].filter(Boolean).join(' ← '))}</td>
+    <td class="r num">${fmtPx(d.price)}${num(d.stakePct)?`<div class="sub">${d.stakePct}%</div>`:''}</td>
+    <td class="r num ${tone(d.chgDay1)}">${pc(d.chgDay1)}</td>
+    <td class="r num ${tone(d.day3Chg)}">${d.day3Close!=null?pc(d.day3Chg):'—'}${d.outcome?`<div class="sub ${ot(d.outcome)}">${esc(d.outcome)}</div>`:''}</td>
+    <td class="status ${vt(d.verdict)}">${esc(d.verdict||'—')}</td>
+    <td class="trig">${esc(d.why||d.priceNote||'')}</td></tr>`).join('');
+  return `<div class="dayhead"><div style="display:flex;flex-direction:column;gap:6px"><h1>Deals and technical scans</h1><span style="color:var(--muted)">Evening technical scan hits (6:45 pm), and meaningful block, bulk and insider deals (4:19 pm) with the day-1 reaction and whether the move held three days later.</span></div></div>
+    ${score?`<div class="chips">${score}</div>`:''}
+    ${techTable()}
+    <span class="eyebrow" style="margin-top:8px">Deals</span>
+    ${rows.length?`<div class="panel tablewrap"><table style="min-width:900px"><thead><tr><th>Date</th><th>Stock</th><th>Who</th><th class="r">Deal price</th><th class="r">Day 1</th><th class="r">Day 3</th><th>Verdict</th><th>Why</th></tr></thead><tbody>${body}</tbody></table></div>`:'<div class="note">No deals logged yet. The evening scan runs on weekdays at 4:19 pm IST.</div>'}`;
+}
+function readingView(){
+  const items=S.reading.slice().sort((a,b)=>(a.read?1:0)-(b.read?1:0)||(b.addedOn||'').localeCompare(a.addedOn||'')||((a.order||0)-(b.order||0)));
+  const groups={};items.forEach(r=>{const g=r.group||'Other';(groups[g]=groups[g]||[]).push(r)});
+  const left=S.reading.filter(r=>!r.read).length;
+  const body=Object.entries(groups).map(([g,rs])=>`<span class="eyebrow" style="margin-top:8px">${esc(g)}</span><div class="panel inside">${rs.map(r=>`<div class="row" style="grid-template-columns:28px minmax(0,1fr) 110px">
+      <input type="checkbox" data-readtoggle="${esc(r._id)}" ${r.read?'checked':''} aria-label="Mark as read" style="width:20px;height:20px;margin-top:4px" ${S.canEdit?'':'disabled'}>
+      <div style="display:flex;flex-direction:column;gap:4px"><h3 style="${r.read?'opacity:.55;text-decoration:line-through':''}"><a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(r.title)}</a></h3>${r.why?`<div class="brief">${esc(r.why)}</div>`:''}</div>
+      <div class="imp t-flat">${r.addedOn?'Added '+short(r.addedOn):''}</div></div>`).join('')}</div>`).join('');
+  const td=S.todos.slice().sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(a.when||'9999').localeCompare(b.when||'9999')||((a.order||0)-(b.order||0)));
+  const open=S.todos.filter(t=>!t.done).length;
+  const tdBody=td.map(t=>`<div class="row" style="grid-template-columns:28px minmax(0,1fr) 130px">
+      <input type="checkbox" data-todotoggle="${esc(t._id)}" ${t.done?'checked':''} aria-label="Mark as done" style="width:20px;height:20px;margin-top:4px" ${S.canEdit?'':'disabled'}>
+      <div style="display:flex;flex-direction:column;gap:4px"><h3 style="${t.done?'opacity:.55;text-decoration:line-through':''}">${esc(t.title)}</h3>${t.note?`<div class="brief">${esc(t.note)}</div>`:''}</div>
+      <div class="imp ${t.when&&!t.done?'t-up':'t-flat'}">${t.done?(t.doneOn?'Done '+short(t.doneOn):'Done'):(t.when?'When: '+esc(t.when):(t.addedOn?'Added '+short(t.addedOn):''))}</div></div>`).join('');
+  return `<div class="dayhead"><div style="display:flex;flex-direction:column;gap:6px"><h1>To-do</h1><span style="color:var(--muted)">Ideas and improvements to add later, so nothing gets forgotten. ${open} open.</span></div></div>
+    ${S.todos.length?`<div class="panel inside">${tdBody}</div>`:'<div class="note">No to-dos yet.</div>'}
+    <div class="dayhead" style="margin-top:16px"><div style="display:flex;flex-direction:column;gap:6px"><h1>Reading list</h1><span style="color:var(--muted)">Articles and reports to read at your own pace. ${left} unread. Tick one off when you're done.</span></div></div>
+    ${S.reading.length?body:'<div class="note">Nothing saved yet. Ask Claude for readings and they land here.</div>'}`;
+}
 function ledger(){
-  const groups={All:c=>c.status!=='Proposed',Open:c=>c.status==='Open',Closed:c=>CLOSED.includes(c.status),Passed:c=>c.status==='Passed',Proposed:c=>c.status==='Proposed'};
+  const groups={All:c=>c.status!=='Proposed',Watchlist:c=>!!c.watch&&!CLOSED.includes(c.status),Open:c=>c.status==='Open',Closed:c=>CLOSED.includes(c.status),Passed:c=>c.status==='Passed',Proposed:c=>c.status==='Proposed'};
   const count=k=>S.calls.filter(groups[k]).length;
   const rows=S.calls.filter(groups[S.filter]||groups.All).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const f=Object.keys(groups).filter(k=>k==='All'||count(k)).map(k=>`<button data-filter="${k}" aria-pressed="${S.filter===k}">${k} · ${count(k)}</button>`).join('');
@@ -488,7 +582,7 @@ function ledger(){
       <td class="num" style="color:var(--muted);font-size:13px">${short(c.date)}</td>
       <td><div style="font-weight:500">${esc(c.stock)}</div><div class="sub">${esc([c.symbol,c.sector].filter(Boolean).join(' · '))}</div></td>
       <td><span class="dir ${esc(c.dir)}">${esc(c.dir)}</span></td>
-      <td class="trig">${esc(c.trigger||c.thesis)}</td>
+      <td class="trig">${esc(c.trigger||c.thesis)}${c.watch&&c.revisit?`<div class="sub" style="margin-top:4px">Revisit: ${esc(c.revisit)}</div>`:''}</td>
       <td class="r num">${fmtPx(c.entry)}</td><td class="r num">${(()=>{const E=eff(c);return fmtPx(E.last)+(E.live?`<div class="sub"><span class="dot" aria-hidden="true"></span>live ${esc(fmtT(E.ts))}</div>`:c.lastDate?`<div class="sub">${short(c.lastDate)}${c.lastTime?' '+esc(c.lastTime):''}</div>`:'')})()}</td>
       <td class="r num" style="font-size:13px;color:var(--muted)">${esc(c.targetText||'—')}</td>
       <td style="font-size:13px">${esc(c.horizon||'—')}</td>
@@ -498,14 +592,99 @@ function ledger(){
       ${ex?`<tr class="detail"><td colspan="11"><div class="grid">
         <div><div class="eyebrow">Thesis</div>${esc(c.thesis)}</div>
         <div><div class="eyebrow">Risk to the call</div>${esc(c.risk||'—')}</div>
+        ${c.watch?`<div><div class="eyebrow">Why it's on the watchlist</div>${esc(c.watchWhy||'—')}${c.revisit?`<div class="sub" style="margin-top:6px">Revisit when: ${esc(c.revisit)}</div>`:''}</div>`:''}
         <div><div class="eyebrow">Nifty over the same days</div><span class="num ${tone(p.nifty)}">${pct(p.nifty)}</span>${c.lastDate?` <span class="sub">· prices as of ${short(c.lastDate)}</span>`:''}</div>
         ${c.lesson?`<div><div class="eyebrow">Post-mortem</div>${esc(c.lesson)}</div>`:''}
-      </div></td></tr>`:''}`}).join('');
+      </div>${panelBlock(c)}</td></tr>`:''}`}).join('');
   return `<div class="dayhead"><div style="display:flex;flex-direction:column;gap:6px"><h1>Every call, and what the market did with it</h1>
       <span style="color:var(--muted)">Returns run from the entry price; open calls use the live price when it’s newer than the tracker’s. “vs Nifty” is the excess over the Nifty 50 across the same days. Select a row for the thesis and post-mortem.</span></div>
       <div class="filters">${f}</div></div>
     ${S.calls.length?`<div class="panel tablewrap"><table><thead><tr><th>Date</th><th>Stock</th><th>Call</th><th>Trigger in the news</th><th class="r">Entry</th><th class="r">Last</th><th class="r">Target / SL</th><th>Horizon</th><th class="r">Return</th><th class="r">vs Nifty</th><th>Status</th></tr></thead><tbody>${body||'<tr><td colspan="11" style="color:var(--muted)">Nothing in this view yet.</td></tr>'}</tbody></table></div>`:emptyState()}`;
 }
+
+/* ---- sector news heatmap (Review tab) ---- */
+const SX_SECTORS=[["Banks",/bank|lender|financials/i],["NBFCs",/nbfc|gold[- ]loan|financier|microfinance|financials|vehicle finance|housing finance/i],["IT",/(^|[^A-Za-z])IT([^A-Za-z]|$)|software|tech services/],["Pharma",/pharma|drug|generic/i],["Hospitals",/hospital|healthcare/i],["Autos",/auto|two-wheeler|car maker|tyre|(^|[^a-z])ev([^a-z]|$)/i],["Metals & Mining",/metal|steel|alumin|copper|zinc|coal|mining|tube/i],["Oil & Gas",/oil|gas|refin|crude|omc/i],["Power",/power|utilit|renewable|solar/i],["Cement",/cement/i],["FMCG",/fmcg|staples|food|packaged/i],["Paints",/paint/i],["Defence",/defen[cs]e/i],["Chemicals",/chemical|agrochem|fertili[sz]er/i],["Realty",/realty|real estate|property|builders/i],["Capital goods",/capital goods|engineering|infra/i],["Aviation",/airline|aviation/i],["Alcobev",/spirit|alcobev|liquor|scotch|whisk/i],["Insurance",/insur/i],["Telecom",/telecom/i]];
+S.sx=S.sx||{range:'All',gran:'day',nums:false,hideQuiet:false,sort:'name',pick:null,loaded:false,loading:false,days:[]};
+function sxMatch(txt,first){const t=String(txt||'').split('(')[0];const out=[];for(const [n,re] of SX_SECTORS){if(re.test(t)){out.push(n);if(first)break}}return out}
+function sxLoad(){if(S.sx.loading||S.sx.loaded||!S.db)return;S.sx.loading=true;
+  S.db.collection('days').get().then(snap=>{S.sx.days=snap.docs.map(d=>{const x=d.data()||{};return {date:d.id,sectors:Array.isArray(x.sectors)?x.sectors:[],ss:Array.isArray(x.sectorScores)?x.sectorScores:null}}).sort((a,b)=>a.date.localeCompare(b.date));S.sx.loaded=true;S.sx.loading=false;if(S.tab==='review')render()})
+  .catch(()=>{S.sx.loading=false;S.sx.err=true;if(S.tab==='review')render()})}
+function sxData(){const D={};SX_SECTORS.forEach(([n])=>D[n]={});
+  S.sx.days.forEach(d=>{const add=(sec,o)=>{const cur=D[sec][d.date];if(!cur||Math.abs(o.score)>Math.abs(cur.score))D[sec][d.date]=o};
+    if(d.ss){d.ss.forEach(x=>{if(D[x.sector]&&num(x.score))add(x.sector,{score:x.score,why:x.head||x.why||'',br:(num(x.reach)?`reach ${x.reach} · impact ${x.impact} · durability ${x.dur}`:'')})})}
+    else d.sectors.forEach(x=>{if(!num(x.score))return;sxMatch(x.name).forEach(sec=>add(sec,{score:x.score,why:x.name,br:''}))})});
+  return D}
+function sxCols(dates){const R={'2W':10,'1M':20,'All':dates.length}[S.sx.range];const ds=dates.slice(Math.max(0,dates.length-R));
+  if(S.sx.gran==='day')return ds.map(d=>({from:d,to:d,dates:[d]}));
+  const wk={};ds.forEach(d=>{const t=new Date(d+'T00:00:00Z');const mon=new Date(t-((t.getUTCDay()+6)%7)*864e5).toISOString().slice(0,10);(wk[mon]=wk[mon]||[]).push(d)});
+  return Object.values(wk).map(a=>({from:a[0],to:a[a.length-1],dates:a}))}
+function sxCell(D,s,c){const p=c.dates.map(d=>D[s][d]&&Object.assign({date:d},D[s][d])).filter(Boolean);return {v:p.length?Math.round(p.reduce((a,x)=>a+x.score,0)/p.length*100)/100:null,p}}
+function sxCol(v){if(v==null)return '#ffffff';const t=Math.min(1,Math.abs(v)/0.6);const a=[240,239,236],b=v>=0?[42,120,214]:[227,73,72];return 'rgb('+a.map((x,i)=>Math.round(x+(b[i]-x)*t)).join(',')+')'}
+const sxSg=(v,d=1)=>v==null?'—':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(d);
+function sxStreak(D,s,dates){const sc=dates.filter(d=>D[s][d]).map(d=>D[s][d].score);if(!sc.length)return null;const sg=Math.sign(sc[sc.length-1]);let n=0;for(let i=sc.length-1;i>=0&&Math.sign(sc[i])===sg;i--)n++;return n>=5&&sg?{n,sg}:null}
+function sxCalls(dates){return S.calls.filter(c=>c.status==='Open'||CLOSED.includes(c.status)).map(c=>{const sec=sxMatch(c.sector||c.stock,true)[0];if(!sec||!c.date)return null;const d=dates.find(x=>x>=c.date)||null;if(!d)return null;
+  const p=perf(c);const res=c.status==='Open'?'open':(p.ret!=null&&p.ret>0?'won':'lost');return {c,sec,date:d,res}}).filter(Boolean)}
+function sxHold(){const H={};S.calls.filter(c=>c.status==='Open'||(c.status==='Passed'&&c.watch)).forEach(c=>{const sec=sxMatch(c.sector||c.stock,true)[0];if(sec)(H[sec]=H[sec]||[]).push((c.symbol||c.stock)+(c.status==='Open'?' (open)':' (watch)'))});return H}
+function sectorSection(){
+  const head=`<span class="eyebrow">Sector news heatmap</span><span style="font-size:13px;color:var(--muted);margin-top:-8px">Each square is that edition's news score for the sector (−1 to +1). Your calls are marked where you took them. Click a sector to see its line and stories below.</span>`;
+  if(!S.sx.loaded){sxLoad();return head+`<div class="note">${S.sx.err?'Couldn’t load the editions for the heatmap. Reload the page to try again.':'Loading every edition’s sector scores…'}</div>`}
+  const D=sxData();const dates=S.sx.days.map(d=>d.date);const cols=sxCols(dates);const calls=sxCalls(dates);const hold=sxHold();
+  const latest=s=>{for(let i=dates.length-1;i>=0;i--)if(D[s][dates[i]])return D[s][dates[i]].score;return null};
+  const recent=s=>{const v=dates.filter(d=>D[s][d]).slice(-5).map(d=>D[s][d].score);return v.length?v.reduce((a,b)=>a+b,0)/v.length:0};
+  let rows=SX_SECTORS.map(x=>x[0]).filter(s=>dates.some(d=>D[s][d]));
+  if(S.sx.hideQuiet)rows=rows.filter(s=>cols.some(c=>sxCell(D,s,c).v!=null));
+  if(S.sx.sort==='pos')rows.sort((a,b)=>recent(b)-recent(a));if(S.sx.sort==='neg')rows.sort((a,b)=>recent(a)-recent(b));if(S.sx.sort==='mine')rows.sort((a,b)=>(hold[b]?1:0)-(hold[a]?1:0));
+  if(!rows.length)return head+'<div class="note">No sector scores logged yet.</div>';
+  if(!rows.includes(S.sx.pick))S.sx.pick=rows.find(s=>hold[s])||rows[0];
+  const L=170,T=28,cw=Math.max(20,Math.min(S.sx.gran==='week'?70:32,Math.floor(880/cols.length))),ch=26,W=L+cw*cols.length+150,H=T+ch*rows.length+6;
+  let g='';const gapAt=dates.indexOf('2026-10-23');
+  cols.forEach((c,i)=>{if(S.sx.gran==='week'||i%Math.ceil(cols.length/10)===0||i===cols.length-1)g+=`<text x="${L+i*cw+cw/2}" y="${T-10}" text-anchor="middle" font-size="10.5" fill="#898781">${short(c.from)}</text>`;
+    if(S.sx.gran==='day'&&c.from==='2026-10-23'&&i<cols.length-1)g+=`<line x1="${L+(i+1)*cw}" x2="${L+(i+1)*cw}" y1="${T-4}" y2="${H}" stroke="#52514e" stroke-dasharray="2 3"/>`});
+  rows.forEach((s,ri)=>{const yy=T+ri*ch,isP=s===S.sx.pick,st=sxStreak(D,s,dates);
+    g+=`<text x="${L-10}" y="${yy+ch/2+4}" text-anchor="end" font-size="12.5" fill="${isP?'#0b0b0b':'#52514e'}" font-weight="${isP?700:400}">${esc(s)}</text>`;
+    if(hold[s])g+=`<rect x="4" y="${yy+6}" width="40" height="15" rx="7.5" fill="#fff" stroke="#c9c7c0"/><text x="24" y="${yy+17}" text-anchor="middle" font-size="9.5" fill="#52514e">${hold[s].length} pos</text>`;
+    cols.forEach((c,i)=>{const cv=sxCell(D,s,c),x=L+i*cw;
+      g+=`<rect data-sxcell="${esc(s)}|${i}" data-sxpick="${esc(s)}" x="${x+1}" y="${yy+1}" width="${cw-2}" height="${ch-2}" rx="3" fill="${sxCol(cv.v)}" ${cv.v==null?'stroke="#efede8"':''} style="cursor:pointer"/>`;
+      if(S.sx.nums&&cv.v!=null)g+=`<text x="${x+cw/2}" y="${yy+ch/2+4}" text-anchor="middle" font-size="${cw<30?9:10.5}" font-family="var(--mono)" fill="${Math.abs(cv.v)>0.35?'#fff':'#0b0b0b'}" pointer-events="none">${sxSg(cv.v,S.sx.gran==='day'?1:2)}</text>`;
+      calls.filter(k=>k.sec===s&&c.dates.includes(k.date)).forEach((k,j)=>{const cx=x+cw-7-j*9,cy=yy+7;
+        g+=k.res==='won'?`<circle cx="${cx}" cy="${cy}" r="4.5" fill="#0b0b0b" stroke="#fff" stroke-width="1.5" pointer-events="none"/>`:k.res==='lost'?`<circle cx="${cx}" cy="${cy}" r="4" fill="#fff" stroke="#0b0b0b" stroke-width="2" pointer-events="none"/>`:`<path d="M${cx},${cy-5} L${cx+5},${cy} L${cx},${cy+5} L${cx-5},${cy} Z" fill="#eda100" stroke="#fff" stroke-width="1.2" pointer-events="none"/>`})});
+    const lv=latest(s);g+=`<text x="${L+cols.length*cw+8}" y="${yy+ch/2+4}" font-size="12" font-family="var(--mono)" fill="${lv>0?'#1c5cab':lv<0?'#b33232':'#898781'}">${sxSg(lv)}</text>`;
+    if(st)g+=`<text x="${L+cols.length*cw+44}" y="${yy+ch/2+4}" font-size="11" fill="${st.sg<0?'#b33232':'#1c5cab'}">${st.sg<0?'▼':'▲'}${st.n} in a row</text>`;
+    if(isP)g+=`<rect x="${L-2}" y="${yy}" width="${cols.length*cw+4}" height="${ch}" fill="none" stroke="#0b0b0b" stroke-width="1.5" rx="4" pointer-events="none"/>`;
+    g+=`<rect data-sxpick="${esc(s)}" x="0" y="${yy}" width="${L-4}" height="${ch}" fill="transparent" style="cursor:pointer"/>`});
+  g+=`<text x="${L+cols.length*cw+8}" y="${T-10}" font-size="10.5" fill="#898781">latest</text>`;
+  S.sx._D=D;S.sx._cols=cols;S.sx._calls=calls;
+  const seg=(k,o)=>`<span class="filters" style="gap:0">${o.map(([v,l])=>`<button data-sxk="${k}|${v}" aria-pressed="${S.sx[k]===v}">${l}</button>`).join('')}</span>`;
+  const tog=(k,l)=>`<span class="filters"><button data-sxt="${k}" aria-pressed="${S.sx[k]}">${l}</button></span>`;
+  const s=S.sx.pick,pts=dates.map((d,i)=>({d,i,p:D[s][d]})).filter(x=>x.p);const st=sxStreak(D,s,dates);
+  const DW=1100,DH=230,DL=44,DT=14,DB=30,dw=DW-DL-20,dh=DH-DT-DB,X=i=>DL+(dates.length>1?i/(dates.length-1):0)*dw,Y=v=>DT+dh/2-v/0.8*(dh/2);
+  let dg='';[-0.8,-0.4,0,0.4,0.8].forEach(v=>dg+=`<line x1="${DL}" x2="${DL+dw}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v===0?'#c9c7c0':'#efede8'}"/><text x="${DL-8}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="#898781">${v>0?'+':''}${v}</text>`);
+  if(gapAt>=0&&gapAt<dates.length-1)dg+=`<rect x="${X(gapAt)}" y="${DT}" width="${X(gapAt+1)-X(gapAt)}" height="${dh}" fill="#f4f3ef"/>`;
+  dates.forEach((d,i)=>{if(i%Math.ceil(dates.length/8)===0||i===dates.length-1)dg+=`<text x="${X(i)}" y="${DH-8}" text-anchor="middle" font-size="11" fill="#898781">${short(d)}</text>`});
+  dg+=`<text x="${DL+4}" y="${DT+12}" font-size="10.5" fill="#1c5cab">↑ news helping</text><text x="${DL+4}" y="${DT+dh-6}" font-size="10.5" fill="#b33232">↓ news hurting</text>`;
+  dg+=`<path d="${pts.map((x,j)=>(j?'L':'M')+X(x.i).toFixed(1)+','+Y(x.p.score).toFixed(1)).join('')}" fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round"/>`;
+  pts.forEach(x=>dg+=`<circle data-sxpt="${esc(s)}|${x.d}" cx="${X(x.i)}" cy="${Y(x.p.score)}" r="4" fill="${x.p.score>=0?'#2a78d6':'#e34948'}" stroke="#fcfcfb" stroke-width="2"/>`);
+  calls.filter(k=>k.sec===s).forEach(k=>{const i=dates.indexOf(k.date),rt=X(i)>DW-170;dg+=`<line x1="${X(i)}" x2="${X(i)}" y1="${DT}" y2="${DT+dh}" stroke="#0b0b0b" stroke-dasharray="2 3" opacity=".5"/><text x="${rt?X(i)-4:X(i)+4}" y="${DT+dh-20}" text-anchor="${rt?'end':'start'}" font-size="10.5" fill="#0b0b0b">${esc(k.c.symbol||k.c.stock)} · ${k.res}</text>`});
+  const stories=pts.slice(-6).reverse().map(x=>`<div style="display:grid;grid-template-columns:64px 52px minmax(0,1fr);gap:8px;border-top:1px solid var(--line2);padding:7px 0;font-size:13px"><span class="num" style="color:var(--muted)">${short(x.d)}</span><b class="num ${x.p.score>0?'t-up':'t-dn'}">${sxSg(x.p.score)}</b><span>${esc(x.p.why)}${x.p.br?` <span style="color:var(--muted);font-size:12px">(${esc(x.p.br)})</span>`:''}</span></div>`).join('');
+  const mine=calls.filter(k=>k.sec===s).map(k=>{const p=D[s][k.date];return `<div style="display:grid;grid-template-columns:64px 130px 80px minmax(0,1fr);gap:8px;border-top:1px solid var(--line2);padding:7px 0;font-size:13px"><span class="num" style="color:var(--muted)">${short(k.c.date)}</span><b>${esc(k.c.symbol||k.c.stock)}</b><span>${k.res==='won'?'● won':k.res==='lost'?'○ lost':'◆ open'}</span><span>${esc(k.c.status)} · sector news that edition: <b>${p?sxSg(p.score):'none'}</b></span></div>`}).join('');
+  return head+`<div class="panel" style="display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${seg('range',[['2W','2 weeks'],['1M','1 month'],['All','All']])}${seg('gran',[['day','Daily'],['week','Weekly']])}${seg('sort',[['name','A–Z'],['pos','Most positive'],['neg','Most negative'],['mine','My positions first']])}${tog('nums','Show numbers')}${tog('hideQuiet','Hide quiet sectors')}</div>
+    <div style="overflow-x:auto"><svg viewBox="0 0 ${W} ${H}" width="${W}" style="max-width:100%;min-width:640px" role="img" aria-label="Sector news heatmap">${g}</svg></div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);align-items:center"><span style="display:inline-flex;gap:6px;align-items:center">−0.6 <span style="width:130px;height:10px;border-radius:3px;background:linear-gradient(90deg,#e34948,#f0efec,#2a78d6)"></span> +0.6</span><span>● call won</span><span>○ call lost</span><span style="color:#b07800">◆</span><span style="margin-left:-12px">call open</span><span>“2 pos” = open calls or watchlist ideas in the sector</span><span>white = no news${S.sx.gran==='day'?' · dashed = no editions Oct 23–Nov 14':''}</span></div>
+    <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="font-size:17px">${esc(s)}</b><span style="font-size:13px;color:var(--muted)">latest score <b class="${latest(s)>0?'t-up':'t-dn'}">${sxSg(latest(s))}</b></span>${st?`<span class="chip ${st.sg<0?'dn':'up'}">${st.sg<0?'Negative':'Positive'} news ${st.n} editions in a row</span>`:''}${(hold[s]||[]).map(x=>`<span class="chip flat">${esc(x)}</span>`).join('')}</div>
+      <svg viewBox="0 0 ${DW} ${DH}" width="100%" role="img" aria-label="${esc(s)} news score by edition">${dg}</svg>
+      <b style="font-size:13px">Stories behind the latest scores</b>${stories||'<div class="note">No stories yet.</div>'}
+      ${mine?`<b style="font-size:13px;margin-top:6px">Your calls in this sector</b>${mine}`:''}
+      <span style="font-size:12px;color:var(--muted)">Every edition is scored with the same rule (reach + impact + durability); all editions were rescored and audited on Nov 24. After 30+ closed calls this shows whether you do better trading with a sector's news or against it.</span></div></div>`;
+}
+const sxTip=document.createElement('div');sxTip.style.cssText='position:fixed;pointer-events:none;background:#fff;border:1px solid #e4e2dc;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:8px 10px;font-size:12.5px;max-width:320px;display:none;z-index:50;color:#0b0b0b';document.body.appendChild(sxTip);
+document.addEventListener('mousemove',e=>{const c=e.target.closest&&e.target.closest('[data-sxcell],[data-sxpt]');if(!c||!S.sx._D){sxTip.style.display='none';return}
+  let h='';if(c.dataset.sxcell){const [s,i]=c.dataset.sxcell.split('|');const col=S.sx._cols[+i];if(!col)return;const cv=sxCell(S.sx._D,s,col);
+    h=`<b>${esc(s)}</b> · ${short(col.from)}${col.to!==col.from?'–'+short(col.to):''}<br>`+(cv.v==null?'<span style="color:#898781">No news for this sector</span>':(cv.p.length>1?`Average <b>${sxSg(cv.v,2)}</b> from ${cv.p.length} editions<br>`:'')+cv.p.map(p=>`<b>${sxSg(p.score)}</b> ${esc(p.why)}${p.br?`<br><span style="color:#898781;font-size:11.5px">${esc(p.br)}</span>`:''}`).join('<br>'))
+      +S.sx._calls.filter(k=>k.sec===s&&col.dates.includes(k.date)).map(k=>`<br>◆ <b>${esc(k.c.symbol||k.c.stock)}</b> call · ${esc(k.c.status)}`).join('')+'<br><span style="color:#898781;font-size:11.5px">Click to show this sector below</span>'}
+  else{const [s,d]=c.dataset.sxpt.split('|');const p=S.sx._D[s][d];if(!p)return;h=`<b>${short(d)}</b> · <b>${sxSg(p.score)}</b><br>${esc(p.why)}${p.br?`<br><span style="color:#898781;font-size:11.5px">${esc(p.br)}</span>`:''}`}
+  sxTip.innerHTML=h;sxTip.style.display='block';sxTip.style.left=Math.min(e.clientX+14,innerWidth-340)+'px';sxTip.style.top=Math.min(e.clientY+14,innerHeight-170)+'px'});
 
 function review(){
   const taken=S.calls.filter(c=>c.status==='Open'||CLOSED.includes(c.status));
@@ -549,6 +728,7 @@ function review(){
       <div class="legend"><span><i style="background:var(--up)"></i>Call return (orange when negative)</span><span><i style="background:var(--faint)"></i>Nifty over the same days, in the call’s direction</span></div>${chart}</div>
       <div class="panel chartp"><h2>Which kind of news pays</h2><span style="font-size:13px;color:var(--muted)">Closed calls in profit, by the type of story behind them</span>
       ${trows||'<div class="note">Fills in as calls close.</div>'}<span style="font-size:12px;color:var(--muted);border-top:1px solid var(--line2);padding-top:12px">Read this after 30+ closed calls; before that it is mostly noise.</span></div></div>
+    ${sectorSection()}
     <span class="eyebrow">What the market taught us</span>
     ${lessons?`<div class="lessons">${lessons}</div>`:'<div class="note">Post-mortems appear here as calls close.</div>'}`;
 }
@@ -557,43 +737,69 @@ function review(){
 document.querySelector('nav.tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-tab]');if(!b)return;S.tab=b.dataset.tab;try{localStorage.setItem('ml-tab',S.tab)}catch(_){}render();window.scrollTo(0,0)});
 $app.addEventListener('click',async e=>{
   if(e.target.closest('#upgo')){doUpload();return}
+  const sxk=e.target.closest('[data-sxk]');if(sxk){const [k,v]=sxk.dataset.sxk.split('|');S.sx[k]=v;render();return}
+  const sxt=e.target.closest('[data-sxt]');if(sxt){S.sx[sxt.dataset.sxt]=!S.sx[sxt.dataset.sxt];render();return}
+  const sxp=e.target.closest('[data-sxpick]');if(sxp){S.sx.pick=sxp.dataset.sxpick;sxTip.style.display='none';render();return}
   const la=e.target.closest('[data-liveallow]');if(la){allowLive(la);return}
   if(e.target.closest('[data-perms]')&&S.perms){S.perms.manage().then(async()=>{S.assetsState=await S.perms.state('assets').catch(()=>'unavailable');try{S.assets=await window.claude.use('assets')}catch(_){}render()}).catch(()=>toast('Open the Permissions menu from the page’s top bar.'));return}
   const up=e.target.closest('[data-unpend]');if(up){S.pending.splice(+up.dataset.unpend,1);render();return}
+  const tt=e.target.closest('[data-todotoggle]');if(tt&&S.db){const id=tt.dataset.todotoggle;const v=tt.checked;try{await S.db.doc('todos/'+id).update({done:v,doneOn:v?todayIST():null})}catch(err){tt.checked=!v;toast('Couldn’t save that. Try again.')}return}
+  const rt=e.target.closest('[data-readtoggle]');if(rt&&S.db){const id=rt.dataset.readtoggle;const v=rt.checked;try{await S.db.doc('reading/'+id).update({read:v,readOn:v?todayIST():null})}catch(err){rt.checked=!v;toast('Couldn’t save that. Try again.')}return}
   const t=e.target.closest('[data-toggle]');if(t){S.open[t.dataset.toggle]=!S.open[t.dataset.toggle];render();return}
   const f=e.target.closest('[data-filter]');if(f){S.filter=f.dataset.filter;render();return}
   const x=e.target.closest('[data-expand]');if(x){S.expanded=S.expanded===x.dataset.expand?null:x.dataset.expand;render();return}
+  const tw=e.target.closest('[data-takewatch]');
+  if(tw&&S.db){const id=tw.dataset.takewatch;tw.disabled=true;
+    try{await S.db.doc('calls/'+id).update({status:'Open',watch:false,decidedAt:new Date().toISOString(),passedEntry:(S.calls.find(c=>c._id===id)||{}).entry||null,entry:null,entryDate:null,entryTime:null,niftyEntry:null,entryNote:'Taken from the watchlist; entry is set at the close on the day taken.'});toast('Taken from the watchlist. Entry is set at the next market close (15:40 check).')}
+    catch(err){tw.disabled=false;toast('Couldn’t save that. Try again in a moment.')}return}
   const tk=e.target.closest('[data-take],[data-pass]');
   if(tk&&S.db){const id=tk.dataset.take||tk.dataset.pass;const st=tk.dataset.take?'Open':'Passed';
     tk.disabled=true;
-    try{await S.db.doc('calls/'+id).update({status:st,decidedAt:new Date().toISOString()});toast(st==='Open'?'Call taken. Entry is the next price after 9:30 IST.':'Passed. Claude will still track it.')}
+    try{await S.db.doc('calls/'+id).update({status:st,decidedAt:new Date().toISOString()});toast(st==='Open'?'Call taken. Entry is set at the next market close (15:40 check).':'Passed. Claude will still track it.')}
     catch(err){tk.disabled=false;toast('Couldn’t save that. Try again in a moment.')}}
 });
+$app.addEventListener('toggle',e=>{const k=e.target&&e.target.dataset&&e.target.dataset.dd;if(k){S.dd=S.dd||{};S.dd[k]=e.target.open}},true);
 $app.addEventListener('change',e=>{if(e.target.id==='upfile'){addFiles(e.target.files);e.target.value=''}else if(e.target.id==='update'){S.upDate=e.target.value}});
 $app.addEventListener('dragover',e=>{const d=e.target.closest('#drop');if(d){e.preventDefault();d.classList.add('over')}});
 $app.addEventListener('dragleave',e=>{const d=e.target.closest('#drop');if(d)d.classList.remove('over')});
 $app.addEventListener('drop',e=>{const d=e.target.closest('#drop');if(d){e.preventDefault();addFiles(e.dataTransfer.files)}});
 document.getElementById('hdrUpload').addEventListener('click',()=>{S.tab='today';render();const u=document.getElementById('upload');if(u){u.scrollIntoView({block:'center'});const i=document.getElementById('upfile');if(i)i.focus()}});
 $app.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('tr[data-expand]')){e.preventDefault();e.target.click()}});
-$app.addEventListener('change',e=>{if(e.target.id==='daysel'){S.day=e.target.value;S.open={};render()}});
+$app.addEventListener('change',e=>{if(e.target.id==='daysel'){S.day=e.target.value;S.open={};const x=S.days.find(y=>y._id===S.day);if(x&&x._err)x._err=false;render()}});
 
 /* ---- data ---- */
+S.errs=[];S.step='starting';
+window.addEventListener('error',e=>{S.errs.push(String(e.message||e).slice(0,120));render()});
+window.addEventListener('unhandledrejection',e=>{const r=e.reason;S.errs.push(String((r&&(r.code||r.message))||r).slice(0,120));render()});
 render();
 (async()=>{
-  const cl=window.claude;
-  const db=cl&&cl.use?await cl.use('db'):null;
-  const user=cl&&cl.use?await cl.use('user'):null;
-  S.canEdit=user?await user.canEdit():false;
-  if(!db){S.ready=true;S.offline=true;render();return}
-  S.db=db;try{S.assets=await cl.use('assets')}catch(e){S.assets=null}
-  try{const pm=await cl.use('permissions');S.perms=pm;S.assetsState=pm?await pm.state('assets').catch(()=>'unavailable'):'unavailable'}catch(e){S.assetsState='unavailable'}
-  (async()=>{try{S.mcp=await cl.use('mcp')}catch(e){S.mcp=null}S.mcpTried=true;syncWatches();render()})();
+  const cl=window.claude;S.step='connecting to data';render();
+  const T=(p,ms,fb)=>Promise.race([Promise.resolve(p).catch(()=>fb),new Promise(r=>setTimeout(()=>r(fb),ms))]);
+  const db=cl&&cl.use?await T(cl.use('db'),12000,null):null;
+  if(!db){S.step='data connection unavailable';S.ready=true;S.offline=true;render();return}
+  S.step='reading calls and edition list';render();
+  S.db=db;
   let got=0;const done=()=>{if(++got>=4){S.ready=true}syncWatches();render()};
-  const sub=(col,key,sort)=>db.collection(col).onSnapshot(s=>{S[key]=s.docs.map(d=>Object.assign({_id:d.id},d.data()));if(sort)S[key].sort(sort);if(key==='days'&&!S.days.some(d=>d._id===S.day))S.day=S.days[0]?S.days[0]._id:null;done()},()=>{S.ready=true;render()});
-  sub('days','days',(a,b)=>b._id.localeCompare(a._id));
+  const sub=(col,key,sort)=>db.collection(col).onSnapshot(s=>{S.step='loaded '+key;S[key]=s.docs.map(d=>Object.assign({_id:d.id},d.data()));if(sort)S[key].sort(sort);if(key==='days'&&!S.days.some(d=>d._id===S.day))S.day=S.days[0]?S.days[0]._id:null;done()},err=>{S.errs.push(key+': '+((err&&err.code)||'error'));S.ready=true;render()});
+  (async()=>{let ids=null;
+    try{const ix=await T(db.doc('meta/index').get(),10000,null);if(ix&&ix.exists&&Array.isArray(ix.data().days))ids=ix.data().days.slice().sort().reverse()}catch(e){}
+    if(ids&&ids.length){S.step='loading latest edition';render();S.days=ids.map(id=>({_id:id,_stub:true}));S.day=ids[0];await loadDay(ids[0]);done()}
+    else sub('days','days',(a,b)=>b._id.localeCompare(a._id));
+  })();
   sub('calls','calls');
   sub('lessons','lessons');
+  db.collection('techscans').onSnapshot(s=>{S.techscans=s.docs.map(d=>Object.assign({_id:d.id},d.data()));if(S.tab==='deals')render()},()=>{});
+  db.collection('deals').onSnapshot(s=>{S.deals=s.docs.map(d=>Object.assign({_id:d.id},d.data()));if(S.tab==='deals')render()},()=>{});
+  db.collection('events').onSnapshot(s=>{S.events=s.docs.map(d=>Object.assign({_id:d.id},d.data()));if(S.tab==='today')render()},()=>{});
+  db.collection('todos').onSnapshot(s=>{S.todos=s.docs.map(d=>Object.assign({_id:d.id},d.data()));if(S.tab==='reading')render()},()=>{});
+  db.collection('reading').onSnapshot(s=>{S.reading=s.docs.map(d=>Object.assign({_id:d.id},d.data()));if(S.tab==='reading')render()},()=>{});
   sub('uploads','uploads');
+  setTimeout(()=>{if(!S.ready&&S.days.length){S.ready=true;render()}},8000);
+  (async()=>{const user=await T(cl.use('user'),8000,null);S.canEdit=user?await T(user.canEdit(),5000,false):false;render()})();
+  (async()=>{S.assets=await T(cl.use('assets'),8000,null);try{const pm=await T(cl.use('permissions'),5000,null);S.perms=pm;S.assetsState=pm?await T(pm.state('assets'),5000,'unavailable'):'unavailable'}catch(e){S.assetsState='unavailable'}render()})();
+  if(LIVE_ON)(async()=>{S.mcp=await T(cl.use('mcp'),10000,null);S.mcpTried=true;syncWatches();render()})();
 })();
 })();
 </script>
+
+</body></html>
