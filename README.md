@@ -4,6 +4,12 @@
 
 > Paper trading for learning. Not investment advice.
 
+**[▶ Try the live demo](https://namankabra11.github.io/Daily-Market-Tracker/)** (fictional sample data)
+
+![Today tab](docs/screenshots/today.png)
+![Sector news heatmap](docs/screenshots/sector-heatmap.png)
+![Call ledger](docs/screenshots/call-ledger.png)
+
 ---
 
 ## Why I built it
