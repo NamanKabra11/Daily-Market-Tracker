@@ -1,38 +1,57 @@
 # Daily Market Ledger
 
-A Claude skill that turns a daily business newspaper (or any market news) into an analyst's brief, sector news scores and rule-based **paper-trading** calls on Indian equities, tracked against the Nifty 50 in a live dashboard.
+**A Claude skill that reads the daily business newspaper like an analyst. It turns each edition into a market brief, a sector news heatmap and paper trades on Indian stocks, each one reviewed by four agents.**
 
-Paper trading for learning. Not investment advice.
+> Paper trading for learning. Not investment advice.
+
+---
+
+## Why I built it
+I wanted to learn how news actually moves stocks. Every morning I give Claude the Business Standard. It writes the brief and proposes trade ideas, and **I** decide Take or Pass, like a fund manager working with an analyst. Every decision is tracked honestly, including the ones I pass on.
 
 ## What it does
-- **Reads the news** — full newspaper PDFs, page photos, links or pasted text — and writes an edition: the market read, headliners, inside-page stories, a market pulse, and a live BTC price.
-- **Scores sectors** every day with one fixed rule (reach + impact + durability), feeding a sector × edition heatmap.
-- **Finds trade ideas** from headlines (with a "don't chase gaps" watchlist), sector read-across, block/bulk/insider deals, technical scans and an events calendar.
-- **Runs a 4-agent panel** on every idea — technical, fundamental and news analysts plus a devil's advocate — and only proposes a trade when the net score is positive and reward is at least 1.5× risk.
-- **Keeps an honest record:** entries at the close, stops and targets judged on closes, gap rule, expiry, a post-mortem on every closed call, and tracking of passed ideas.
+- 📰 **Daily brief:** headliners, inside-page stories, what is and isn't priced in, a market pulse and a live BTC price.
+- 🗺️ **Sector news heatmap:** every sector is scored daily with one fixed rule (reach + impact + durability), to show which themes the news keeps pushing.
+- 💡 **Idea sources:** headlines (with a "don't chase gaps" watchlist), sector read-across, block/bulk/insider deals, technical scans and a weekly events calendar.
+- 🤖 **4-agent trade panel:** technical, fundamental and news analysts score each idea, and a devil's advocate argues against it. A trade is proposed only if the net score is positive and reward ≥ 1.5× risk.
+- 📒 **Honest ledger:** entries at the close, stops and targets judged on closes, a gap rule, expiry, a post-mortem on every closed call, and tracking of passed ideas.
 
 ## The dashboard
-- **Today** — the edition, a trading desk (calls waiting for Take / Pass, calls from this edition, and a watchlist with triggers and "Take now"), market pulse, sector impact and upcoming events.
-- **Call ledger** — every call with entry, last price, return and return vs Nifty, filters (open, closed, passed, watchlist), and the agent panel in each row.
-- **Review** — scorecard, each call vs the Nifty, which kinds of news pay, an interactive sector news heatmap with your calls marked on it, and lessons.
-- **Deals & scans** — evening deal scan with day-3 outcomes, and technical scan hits.
-- **To-do & Reading** — ideas to build later and a reading list.
+| Tab | What's on it |
+|---|---|
+| **Today** | The edition, a trading desk (calls awaiting Take/Pass, calls from this edition, a watchlist with triggers and "Take now"), market pulse, sector impact, upcoming events |
+| **Call ledger** | Every call with entry, last price, return and return vs Nifty, filters, and the agent panel per call |
+| **Review** | Scorecard, each call vs the Nifty, which kinds of news pay, the interactive sector heatmap, lessons |
+| **Deals & scans** | Evening deal scan with day-3 outcomes, technical scan hits |
+| **To-do & Reading** | Ideas to build later and a reading list |
 
-## What's inside
-- `SKILL.md` — the analyst's method: inputs, edition format, idea sources, panel, call rules, tracking, setup.
-- `assets/dashboard.html` — the dashboard, published unchanged for every user (starts empty; all data lives in the page's own database).
-- `assets/pdf-lib.min.js` — in-browser PDF splitter for large newspaper uploads.
-- `references/trade-panel.md` — the 4-agent panel.
-- `references/sector-scoring.md` — the sector list, scoring rule and heatmap.
-- `references/scheduled-tasks.md` — optional automations: closing-price check, deal scan, technical scan, weekly events calendar, monthly rules review, and a paper reader for dashboard uploads.
+## What's in this repo
+```
+SKILL.md                        the analyst's method
+README.md                       this file
+assets/
+  dashboard.html                the dashboard (starts empty; data lives in the page's own database)
+  pdf-lib.min.js                in-browser splitter for large newspaper PDFs
+references/
+  trade-panel.md                the 4-agent trade panel
+  sector-scoring.md             sector list, scoring rule, heatmap
+  scheduled-tasks.md            optional automations: closing prices, deal scan,
+                                technical scan, events calendar, monthly rules
+                                review, paper reader
+```
 
 ## Install
-Claude → Settings → Capabilities → Skills → Upload skill → choose the zip of this folder. Then share a business paper in a Cowork chat; Claude asks before creating your ledger.
+1. Download this repo as a zip (**Code → Download ZIP**).
+2. In Claude, go to **Settings → Capabilities → Skills → Upload skill** and choose the zip.
+3. Share a business paper in a Claude (Cowork) chat. Claude asks before creating your ledger.
 
-Prices come from the newspaper and free public web sources by default. A market-data connector (e.g. Bigdata.com) can be switched on for live prices.
+By default, prices come from the newspaper and free public web sources.
 
 ## Rules learned along the way
-- Don't chase a stock that has already gapped on the news; set a trigger and wait.
-- A known future flow (e.g. an index inclusion weeks away) is a weak floor for a stock that has already run up.
-- Judge breakouts on the close, not the intraday high: news days often open at the top.
-- Read nothing into fewer than ~30 closed calls.
+- Don't chase a stock that has already gapped on the news. Set a trigger and wait.
+- A known future flow (like index buying weeks away) is a weak floor for a stock that has already run up.
+- Judge breakouts on the close, not the intraday high. News days often open at the top.
+- Read nothing into fewer than about 30 closed trades.
+
+---
+Built by [Naman Kabra](https://github.com/NamanKabra11) with Claude.
